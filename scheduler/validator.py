@@ -1,9 +1,8 @@
-
 from dataclasses import dataclass, field
 from datetime import date
 
 from models.task import Task
-from models.session import Session, SessionStatus
+from models.session import Session
 from models.availability import Availability
 
 
@@ -26,75 +25,62 @@ def validate_schedule(
 
     result = ValidationResult()
 
-    task_map = {task.id: task for task in tasks}
+    task_map = {
+        task.id: task for task in tasks
+    }
 
-    # بررسی وجود فعالیت مربوط به هر جلسه
+    daily_used = {}
+
+    # بررسی جلسات
     for session in sessions:
-        if session.task_id not in task_map:
-            result.errors.append(
-                f"Session {session.id}: task does not exist."
-            )
-
-    # بررسی مدت و بازه زمانی جلسات
-    for session in sessions:
-
-        if session.end_time <= session.start_time:
-            result.errors.append(
-                f"Session {session.id}: invalid time interval."
-            )
-
-        if session.duration_minutes <= 0:
-            result.errors.append(
-                f"Session {session.id}: duration must be positive."
-            )
 
         task = task_map.get(session.task_id)
 
         if task is None:
+            result.errors.append(
+                f"Task not found: {session.task_id}"
+            )
             continue
+
+        if session.duration_minutes <= 0:
+            result.errors.append(
+                f"Invalid duration: {task.title}"
+            )
+
+        if session.session_date < start_date:
+            result.errors.append(
+                f"Session before start date: {task.title}"
+            )
+
+        if session.session_date > task.deadline:
+            result.errors.append(
+                f"Deadline exceeded: {task.title}"
+            )
 
         if task.is_completed:
             result.errors.append(
-                f"Task '{task.title}' is completed but has a session."
+                f"Completed task has a session: {task.title}"
             )
 
-        if session.start_time.date() > task.deadline:
-            result.errors.append(
-                f"Task '{task.title}' has a session after its deadline."
-            )
+        day = session.session_date
 
-        # بررسی قرار گرفتن جلسه در ساعات آزاد
-        day_slots = availability.get_slots(session.start_time.date())
-
-        fits_in_slot = any(
-            session.start_time.time() >= slot.start_time
-            and session.end_time.time() <= slot.end_time
-            for slot in day_slots
+        daily_used[day] = (
+            daily_used.get(day, 0)
+            + session.duration_minutes
         )
 
-        if not fits_in_slot:
+    # بررسی ظرفیت روزانه
+    for day, used in daily_used.items():
+
+        capacity = availability.get_capacity(day)
+
+        if used > capacity:
             result.errors.append(
-                f"Task '{task.title}': session is outside availability."
+                f"{day}: allocated {used} minutes "
+                f"but capacity is {capacity} minutes."
             )
 
-    # بررسی هم‌پوشانی جلسات
-    sorted_sessions = sorted(
-        sessions,
-        key=lambda session: session.start_time
-    )
-
-    for i in range(len(sorted_sessions) - 1):
-
-        current = sorted_sessions[i]
-        following = sorted_sessions[i + 1]
-
-        if current.end_time > following.start_time:
-            result.errors.append(
-                "Two sessions overlap: "
-                f"{current.id} and {following.id}."
-            )
-
-    # بررسی تعداد و مدت جلسات هر فعالیت
+    # بررسی فعالیت‌ها
     for task in tasks:
 
         task_sessions = [
@@ -102,25 +88,54 @@ def validate_schedule(
             if session.task_id == task.id
         ]
 
-        if task.is_completed and task_sessions:
-            continue
+        total_scheduled = sum(
+            session.duration_minutes
+            for session in task_sessions
+        )
 
-        if task.indivisible and len(task_sessions) > 1:
+        if total_scheduled > task.remaining_minutes:
             result.errors.append(
-                f"Indivisible task '{task.title}' "
-                "has more than one session."
+                f"Too much time allocated: {task.title}"
             )
 
-        for session in task_sessions:
+        if task.indivisible:
+
+            if len(task_sessions) > 1:
+                result.errors.append(
+                    f"Indivisible task split: {task.title}"
+                )
 
             if (
-                not task.indivisible
-                and session.duration_minutes < task.min_session_minutes
-                and task.remaining_minutes >= task.min_session_minutes
+                task_sessions
+                and total_scheduled != task.remaining_minutes
             ):
                 result.errors.append(
-                    f"Task '{task.title}' has a session shorter "
-                    f"than {task.min_session_minutes} minutes."
+                    f"Incomplete indivisible task: {task.title}"
                 )
+
+        else:
+
+            for session in task_sessions:
+
+                if (
+                    session.duration_minutes
+                    < task.min_session_minutes
+                    and task.remaining_minutes
+                    >= task.min_session_minutes
+                ):
+                    result.errors.append(
+                        f"Session too short: {task.title}"
+                    )
+
+        if total_scheduled < task.remaining_minutes:
+
+            missing = (
+                task.remaining_minutes - total_scheduled
+            )
+
+            result.warnings.append(
+                f"{task.title}: {missing} minutes "
+                f"remain unscheduled."
+            )
 
     return result

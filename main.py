@@ -1,12 +1,7 @@
-
-from datetime import date, time
+from datetime import date
 
 from models.task import Task
-from models.availability import (
-    Availability,
-    TimeSlot,
-    WeekDay
-)
+from models.availability import Availability, WeekDay
 
 from scheduler.planner import generate_schedule
 from scheduler.validator import validate_schedule
@@ -39,22 +34,21 @@ tasks = [
 ]
 
 
-# تعریف زمان‌های آزاد
+# تعریف ظرفیت زمانی روزانه
 availability = Availability(
     weekly_schedule={
-        WeekDay.SATURDAY: [
-            TimeSlot(time(8, 0), time(14, 0))
-        ],
-
-        WeekDay.SUNDAY: [
-            TimeSlot(time(9, 0), time(13, 0))
-        ],
-
-        WeekDay.MONDAY: [
-            TimeSlot(time(8, 0), time(12, 0))
-        ]
+        WeekDay.SATURDAY: 120,
+        WeekDay.SUNDAY: 180,
+        WeekDay.MONDAY: 60,
+        WeekDay.TUESDAY: 240,
+        WeekDay.WEDNESDAY: 90,
+        WeekDay.THURSDAY: 180,
+        WeekDay.FRIDAY: 0
     },
-    date_exceptions={}
+
+    date_exceptions={
+        date(2026, 12, 26): 60
+    }
 )
 
 
@@ -77,10 +71,9 @@ for session in result.sessions:
     )
 
     print(
+        f"{session.session_date} | "
         f"{task.title}: "
-        f"{session.start_time} -> "
-        f"{session.end_time} "
-        f"({session.duration_minutes} minutes)"
+        f"{session.duration_minutes} minutes"
     )
 
 
