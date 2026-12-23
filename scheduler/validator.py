@@ -2,7 +2,7 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from models.task import Task
-from models.session import Session
+from models.session import Session, SessionStatus
 from models.availability import Availability
 
 
@@ -20,7 +20,9 @@ def validate_schedule(
     tasks: list[Task],
     sessions: list[Session],
     availability: Availability,
-    start_date: date
+    start_date: date,
+    unscheduled_minutes: dict[str, int] | None = None,
+    previous_sessions: list[Session] | None = None,
 ) -> ValidationResult:
 
     result = ValidationResult()
@@ -30,7 +32,22 @@ def validate_schedule(
     }
 
     daily_used = {}
+    # ظرفیت مصرف‌شده توسط جلسات انجام‌شده
+    if previous_sessions is not None:
 
+        for session in previous_sessions:
+
+            if (
+                session.status == SessionStatus.COMPLETED
+                and session.session_date >= start_date
+            ):
+
+                day = session.session_date
+
+                daily_used[day] = (
+                    daily_used.get(day, 0)
+                    + session.duration_minutes
+                )
     # بررسی جلسات
     for session in sessions:
 
@@ -138,4 +155,33 @@ def validate_schedule(
                 f"remain unscheduled."
             )
 
+    # بررسی زمان تخصیص‌نیافته گزارش‌شده
+    if unscheduled_minutes is not None:
+
+        for task_id in unscheduled_minutes:
+
+            if task_id not in task_map:
+                result.errors.append(
+                    f"Unknown unscheduled task: {task_id}"
+                )
+
+        for task in tasks:
+
+            total_scheduled = sum(
+                session.duration_minutes
+                for session in sessions
+                if session.task_id == task.id
+            )
+
+            expected = task.remaining_minutes - total_scheduled
+
+            reported = unscheduled_minutes.get(task.id, 0)
+
+            if reported != expected:
+                result.errors.append(
+                    f"Unscheduled time mismatch: {task.title} | "
+                    f"Expected: {expected} | Reported: {reported}"
+                )
+
+    
     return result

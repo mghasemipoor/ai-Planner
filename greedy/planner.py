@@ -4,7 +4,7 @@ from datetime import date, timedelta
 from models.task import Task
 from models.session import Session
 from models.availability import Availability
-from scheduler.priority import sort_tasks_by_priority
+from greedy.priority import sort_tasks_by_priority
 
 
 @dataclass
